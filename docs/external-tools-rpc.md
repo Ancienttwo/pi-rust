@@ -55,7 +55,10 @@ regular-expression execution).
 
 Native emits `external_tool_request` with `requestId`, `toolName`, `arguments`.
 IDs are random host-owned IDs, never caller IDs. At most 64 invocations may be
-outstanding. The operation deadline is 60 seconds, including output enqueue.
+outstanding. The operation deadline includes output enqueue. It is 60 seconds
+unless the definition sets `timeoutMs`, an integer from 1 to 86400000 (24 hours).
+Use a long value for a tool that waits for a person. The `ready` frame advertises
+both limits as `externalTools.defaultTimeoutMs` and `externalTools.maxTimeoutMs`.
 Only trusted root execution can allocate requests: child execution is rejected
 before allocation or event emission, regardless of spoofed arguments.
 

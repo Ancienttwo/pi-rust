@@ -92,6 +92,7 @@ cc = "=1.4.7"
 [dev-dependencies]
 criterion = "0.5"
 png = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [[bench]]
 name = "serialization"

@@ -1,8 +1,5 @@
 //! Native-owned external tool execution; no backend protocol lives here.
-use super::{
-    client_requests::{ClientRequestBroker, MAX_TIMEOUT_MS},
-    writer::RpcWriter,
-};
+use super::{client_requests::ClientRequestBroker, writer::RpcWriter};
 use async_trait::async_trait;
 use rpi_agent::{
     error::AgentError,
@@ -199,6 +196,7 @@ impl ExternalToolBackend for ExternalTools {
         &self,
         name: &str,
         arguments: Value,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> Result<AgentToolResult, AgentError> {
         if cancel.is_cancelled() || self.stop.is_cancelled() {
@@ -243,13 +241,13 @@ impl ExternalToolBackend for ExternalTools {
                 return Err(AgentError::Abort);
             }
             request
-                .wait(Duration::from_millis(MAX_TIMEOUT_MS), &cancel)
+                .wait(timeout, &cancel)
                 .await
                 .map_err(AgentError::Tool)
         };
         // Keep the losing operation alive until the failure branch has awaited
         // root cancellation; select's temporary futures otherwise drop too soon.
-        let operation = tokio::time::timeout(Duration::from_millis(MAX_TIMEOUT_MS), operation);
+        let operation = tokio::time::timeout(timeout, operation);
         tokio::pin!(operation);
         let raw = tokio::select! {
             biased;

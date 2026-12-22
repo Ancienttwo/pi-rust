@@ -133,6 +133,10 @@ pub enum OpenaiThinkingFormat {
     Openai,
     /// Also send `thinking: { type: "enabled" | "disabled" }`.
     Deepseek,
+    /// The Z.ai (GLM) form of `Deepseek`. Enabled thinking also sends
+    /// `clear_thinking: false`, so the endpoint keeps the reasoning of earlier
+    /// turns that the request replays.
+    Zai,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

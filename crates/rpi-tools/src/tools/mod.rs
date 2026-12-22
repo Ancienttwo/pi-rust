@@ -13,7 +13,7 @@ pub use bash::{create_bash_tool, BashExecution, BashPrepare, BashToolOptions};
 pub use edit::create_edit_tool;
 pub use external::{
     create_external_tool, validate_external_tool_definitions, ExternalToolBackend,
-    ExternalToolDefinition,
+    ExternalToolDefinition, DEFAULT_EXTERNAL_TOOL_TIMEOUT_MS, MAX_EXTERNAL_TOOL_TIMEOUT_MS,
 };
 pub use powershell::create_powershell_tool;
 pub use read::{create_read_tool, ProcessedImage, ReadImageProcessor, ReadToolOptions};

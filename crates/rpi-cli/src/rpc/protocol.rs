@@ -508,7 +508,11 @@ pub fn ready(mode: crate::args::RpcMessageUpdates) -> Value {
         "supportedEvents": SUPPORTED_EVENTS,
         "promptContent": super::prompt_content::prompt_capabilities(),
         "fileIO": super::file_io::capabilities(),
-        "externalTools": {"maxAppendSystemPromptBytes": MAX_CLIENT_PROMPT_BYTES},
+        "externalTools": {
+            "maxAppendSystemPromptBytes": MAX_CLIENT_PROMPT_BYTES,
+            "defaultTimeoutMs": rpi_tools::tools::external::DEFAULT_EXTERNAL_TOOL_TIMEOUT_MS,
+            "maxTimeoutMs": rpi_tools::tools::external::MAX_EXTERNAL_TOOL_TIMEOUT_MS,
+        },
         "durable": crate::native_durable::capabilities(false),
         "toolProgramChildren": {
             "version": 1,
