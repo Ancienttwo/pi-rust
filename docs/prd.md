@@ -22,7 +22,7 @@ pi-rust 是一个用 Rust 写的 Agent 运行时，供多个产品以子进程�
 | 质量不退步 | 同一组任务用 Pi 1.9.1 和 pi-rust 各跑一遍，GLM 和 DeepSeek 都测 | 完成数不低于 Pi 1.9.1 |
 | API key 不外泄 | 搜索磁盘、启动参数、环境变量、事件和错误信息 | 0 次出现 |
 | 网络资料可追查 | 比对答案引用的网址和厂商返回的网址 | 100% 相符 |
-| 许可证干净 | CI 对全部依赖运行 `cargo deny check licenses sources bans` | 0 个例外 |
+| 许可证干净 | 对全部依赖运行 `cargo deny check licenses sources bans` | 0 个例外 |
 
 ## 范围外
 
