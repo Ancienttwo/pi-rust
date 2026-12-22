@@ -137,7 +137,7 @@ pub fn event_log_path() -> Option<PathBuf> {
         let agent = PathBuf::from(agent);
         agent.parent().map(PathBuf::from).unwrap_or(agent)
     } else {
-        dirs::home_dir()?.join(".rpi")
+        rpi_ai::home_dir()?.join(".rpi")
     };
     Some(root.join("logs").join("events.jsonl"))
 }

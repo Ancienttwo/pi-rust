@@ -6,7 +6,7 @@
 //! This is the test the plan's verification §2 asks for: "adapter round-trips
 //! a stub tool via the spawn_blocking bridge" — but against the **actual cdylib**
 //! (not the in-process `extern "C"` stubs in `tool::tests`), so it exercises the
-//! full `libloading` → `rpi_plugin_register_v2` → `register_tool` trampoline →
+//! full `dlopen2` → `rpi_plugin_register_v2` → `register_tool` trampoline →
 //! keepalive → adapter path.
 //!
 //! ## Locating the cdylib
@@ -635,77 +635,47 @@ async fn loads_real_cdylib_and_drives_echo_tool() {
 
 /// Read the stub's `plugin_stub_cancel_emits_before_stop` counter through the cdylib.
 fn stub_cancel_emits_before_stop(stub_path: &std::path::Path) -> usize {
-    stub_usize_counter(stub_path, b"plugin_stub_cancel_emits_before_stop\0")
+    stub_usize_counter(stub_path, "plugin_stub_cancel_emits_before_stop")
 }
 
 /// Read the stub's `plugin_stub_cancel_observed` flag through the cdylib.
 fn stub_cancel_observed(stub_path: &std::path::Path) -> usize {
-    stub_usize_counter(stub_path, b"plugin_stub_cancel_observed\0")
+    stub_usize_counter(stub_path, "plugin_stub_cancel_observed")
 }
 
 /// Reset the stub's cancellation counters through the cdylib.
 fn stub_reset_cancel_counters(stub_path: &std::path::Path) {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
+    let lib = match dlopen2::raw::Library::open(stub_path) {
         Ok(l) => l,
         Err(_) => return,
     };
     type ResetFn = extern "C" fn();
-    if let Ok(sym) = unsafe { lib.get::<ResetFn>(b"plugin_stub_reset_cancel_counters\0") } {
+    if let Ok(sym) = unsafe { lib.symbol::<ResetFn>("plugin_stub_reset_cancel_counters") } {
         sym();
     }
 }
 
 /// Read a `extern "C" fn() -> usize` counter exported by the stub cdylib.
-fn stub_usize_counter(stub_path: &std::path::Path, symbol: &[u8]) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
+fn stub_usize_counter(stub_path: &std::path::Path, symbol: &str) -> usize {
+    let lib = match dlopen2::raw::Library::open(stub_path) {
         Ok(l) => l,
         Err(_) => return 0,
     };
     type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> = match unsafe { lib.get(symbol) } {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    match unsafe { lib.symbol::<HitFn>(symbol) } {
+        Ok(hits) => hits(),
+        Err(_) => 0,
+    }
 }
 
 /// Read the stub's `plugin_stub_stream_emit_hits` counter through the cdylib.
 fn stub_stream_emit_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> = match unsafe { lib.get(b"plugin_stub_stream_emit_hits\0") }
-    {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_stream_emit_hits")
 }
 
 /// Read the stub's `plugin_stub_prompt_transform_hits` counter through the cdylib.
 fn stub_prompt_transform_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> =
-        match unsafe { lib.get(b"plugin_stub_prompt_transform_hits\0") } {
-            Ok(s) => s,
-            Err(_) => return 0,
-        };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_prompt_transform_hits")
 }
 
 /// The system-prompt transform, driven end to end through the **real** cdylib.
@@ -808,59 +778,21 @@ async fn a_real_cdylib_can_replace_the_system_prompt() {
 /// Read the stub's `plugin_stub_discover_hits` counter through the cdylib
 /// (second mapping — refcounted, same pattern as `stub_message_end_hits`).
 fn stub_discover_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> = match unsafe { lib.get(b"plugin_stub_discover_hits\0") } {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_discover_hits")
 }
 
 /// Read the stub's `plugin_stub_provider_request_hits` counter through the
 /// cdylib (second mapping — same refcounted pattern as the other helpers).
 /// Returns 0 if the symbol isn't found (defensive against a stale build).
 fn stub_provider_request_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> =
-        match unsafe { lib.get(b"plugin_stub_provider_request_hits\0") } {
-            Ok(s) => s,
-            Err(_) => return 0,
-        };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_provider_request_hits")
 }
 
 /// Read the stub's `plugin_stub_markdown_transform_hits` counter through the
 /// cdylib (second mapping — same refcounted pattern as the other helpers).
 /// Returns 0 if the symbol isn't found (defensive against a stale build).
 fn stub_markdown_transform_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> =
-        match unsafe { lib.get(b"plugin_stub_markdown_transform_hits\0") } {
-            Ok(s) => s,
-            Err(_) => return 0,
-        };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_markdown_transform_hits")
 }
 
 /// Read the stub's `plugin_stub_message_end_hits` counter through the cdylib.
@@ -869,20 +801,7 @@ fn stub_markdown_transform_hits(stub_path: &std::path::Path) -> usize {
 /// the session's keepalive stays alive). Returns 0 if the symbol isn't found
 /// (defensive; the stub exports it, but a stale build might not).
 fn stub_message_end_hits(stub_path: &std::path::Path) -> usize {
-    let lib = match unsafe { libloading::Library::new(stub_path) } {
-        Ok(l) => l,
-        Err(_) => return 0,
-    };
-    type HitFn = extern "C" fn() -> usize;
-    let sym: libloading::Symbol<HitFn> = match unsafe { lib.get(b"plugin_stub_message_end_hits\0") }
-    {
-        Ok(s) => s,
-        Err(_) => return 0,
-    };
-    let hits = sym();
-    drop(sym);
-    drop(lib);
-    hits
+    stub_usize_counter(stub_path, "plugin_stub_message_end_hits")
 }
 
 /// Required-artifact concurrency proof: no `return`/skip on a missing fixture.

@@ -566,7 +566,8 @@ impl AgentHarness {
     }
 }
 
-#[cfg(test)]
+// Admission needs `sync_file_and_parent`, which only Unix supports.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::session::jsonl::{JsonlSessionStorage, JsonlV4Header};

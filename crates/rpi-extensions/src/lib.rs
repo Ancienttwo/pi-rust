@@ -1,7 +1,7 @@
 //! Rust-native (cdylib) plugin loader + `AgentTool` adapter for rpi.
 //!
 //! This is Part B1 of the extension-alignment plan. `rpi` loads extensions as
-//! **compiled Rust cdylibs** (`.dll`/`.so`/`.dylib`) via `libloading` — **not**
+//! **compiled Rust cdylibs** (`.dll`/`.so`/`.dylib`) via `dlopen2` — **not**
 //! TS/jiti — because we control both sides and the plugin is Rust
 //! (`动态加载可以加载rs 的代码 没必要是 ts`). The ABI contract lives in
 //! [`rpi_plugin_sdk`]; this crate is the **host side** that loads plugins and

@@ -94,7 +94,7 @@ pub(crate) fn agent_dir_at(override_dir: Option<&Path>) -> Result<PathBuf, Confi
         }
         return Ok(p);
     }
-    let home = dirs::home_dir().ok_or(ConfigError::NoHomeDir {
+    let home = rpi_ai::home_dir().ok_or(ConfigError::NoHomeDir {
         env: CONFIG_DIR_ENV,
     })?;
     Ok(home.join(CONFIG_DIR_NAME).join("agent"))

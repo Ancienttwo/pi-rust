@@ -3,8 +3,8 @@
 
 mod disk;
 
-use super::{open_library, PluginLoadError};
-use libloading::Library;
+use super::{exported, open_library, PluginLoadError};
+use dlopen2::raw::Library;
 use std::collections::HashMap;
 use std::ffi::CStr;
 use std::fs;
@@ -199,16 +199,16 @@ fn stage_library(
 fn supports_shared_sessions(library: &Library, module: &Path) -> bool {
     // dlsym can also find symbols in dependencies. Only an export from this
     // staged image is allowed to opt the extension into shared registration.
-    let Ok(marker) =
-        (unsafe { library.get::<extern "C" fn()>(rpi_plugin_sdk::SHARED_SESSIONS_SYMBOL_V1) })
-    else {
+    let Ok(marker) = (unsafe {
+        exported::<extern "C" fn()>(library, rpi_plugin_sdk::SHARED_SESSIONS_SYMBOL_V1)
+    }) else {
         return false;
     };
     let mut info = std::mem::MaybeUninit::<libc::Dl_info>::uninit();
     // SAFETY: the function address belongs to a live library, and dladdr
     // initializes info on success. Its C string is valid while the image lives.
     let pathname = unsafe {
-        if libc::dladdr((*marker as *const ()).cast(), info.as_mut_ptr()) == 0 {
+        if libc::dladdr((marker as *const ()).cast(), info.as_mut_ptr()) == 0 {
             return false;
         }
         let info = info.assume_init();

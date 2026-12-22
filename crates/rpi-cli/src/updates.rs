@@ -1207,8 +1207,8 @@ pub(crate) fn validate_downloaded_rpi(
 /// temp directory can join that discovery chain. Cargo still reads its
 /// explicitly configured user-level home through its normal environment.
 fn create_self_update_command_dir() -> Result<tempfile::TempDir, String> {
-    let configured_root =
-        dirs::home_dir().ok_or_else(|| "could not resolve the user home directory".to_string())?;
+    let configured_root = rpi_ai::home_dir()
+        .ok_or_else(|| "could not resolve the user home directory".to_string())?;
     if !configured_root.is_absolute() {
         return Err("user home must be absolute for self-update".to_string());
     }
@@ -3253,7 +3253,10 @@ mod tests {
             let error = super::validated_regular_file(&link_file, "linked file").unwrap_err();
             assert!(error.contains("link or junction"), "{error}");
             assert!(error.contains(&link_file.display().to_string()), "{error}");
-            assert!(error.contains(&real_file.display().to_string()), "{error}");
+            assert!(
+                error.contains(&as_production_resolves(&real_file).display().to_string()),
+                "{error}"
+            );
         }
 
         // The link leaf check must not be a blanket refusal: the real targets

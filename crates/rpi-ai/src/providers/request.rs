@@ -312,12 +312,13 @@ mod tests {
         let address = listener.local_addr().unwrap();
         drop(listener);
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        // Windows retries a refused loopback connection for about two seconds.
         let request = PreparedJsonRequest::new(
             client
                 .post(format!(
                     "http://user:fixture-sentinel@{address}/private-path?key=fixture-query"
                 ))
-                .timeout(std::time::Duration::from_secs(2)),
+                .timeout(std::time::Duration::from_secs(30)),
             &(),
         )
         .unwrap();

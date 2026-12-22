@@ -38,7 +38,7 @@ unless you ask to stay anonymous.
 it. The following areas are treated as security-relevant:
 
 - **Plugin loading.** `rpi-plugin-sdk` defines a `#[repr(C)]` ABI and
-  `rpi-extensions` loads `cdylib`s into the host process with `libloading`.
+  `rpi-extensions` loads `cdylib`s into the host process with `dlopen2`.
   A plugin is **trusted native code** — it can do anything the host can. There
   is no sandbox. Loading a plugin from an untrusted source is equivalent to
   running an arbitrary binary.

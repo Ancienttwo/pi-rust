@@ -16,6 +16,7 @@ pub mod constrained;
 pub mod error;
 pub mod event_stream;
 pub mod frames;
+mod home;
 #[cfg(feature = "providers")]
 pub mod http;
 #[cfg(feature = "providers")]
@@ -33,6 +34,7 @@ pub mod types;
 // Flat re-exports — consumers do `use rpi_ai::Message` not `rpi_ai::types::Message`.
 pub use error::AiError;
 pub use event_stream::{AssistantMessageEventStream, AssistantMessageEventStreamProducer};
+pub use home::home_dir;
 pub use model::{Model, StreamingProtocolCompat};
 pub use provider::{
     CacheRetention, ContextPatch, NoopProviderHooks, Provider, ProviderHooks, SimpleStreamOptions,
