@@ -281,7 +281,7 @@ mod tests {
             }}},
             "providerValues": {"PROFILE_KEY": "private-key"},
             "toolEnvironment": {"HOME": workspace.to_string_lossy(), "PATH": "/usr/bin:/bin"},
-            "shell": "/bin/sh",
+            "shell": if cfg!(windows) { "C:\\Windows\\System32\\cmd.exe" } else { "/bin/sh" },
             "approvedTools": ["read"],
             "thinking": "off",
             "timeoutMs": 1000
