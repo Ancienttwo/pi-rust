@@ -226,7 +226,7 @@ pub fn should_trust_project(
     }
 
     // Auto-trust projects in home directory
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = rpi_ai::home_dir() {
         if project_path.starts_with(&home) {
             return true;
         }

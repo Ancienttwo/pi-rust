@@ -1,18 +1,18 @@
-//! The `libloading` loader: discover and register cdylib plugins.
+//! The `dlopen2` loader: discover and register cdylib plugins.
 //!
 //! [`load_one`] loads a single cdylib and looks up the unified
 //! `rpi_plugin_register` entrypoint (ABI v4). The entrypoint is called exactly
 //! once; a nonzero return is reported via diagnostics.
 //!
 //! [`load_dir`] walks a directory for `.{dll,so,dylib}` files and loads each.
-//! The returned [`LoadedPlugin`]s hold the `libloading::Library` (dropping them
+//! The returned [`LoadedPlugin`]s hold the `dlopen2::raw::Library` (dropping them
 //! shuts down resources before unloading — keep them alive for the session lifetime).
 
-use std::ffi::OsStr;
+use std::ffi::{CStr, OsStr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use libloading::Library;
+use dlopen2::raw::Library;
 use thiserror::Error;
 
 use rpi_plugin_sdk::{RpiPluginRegisterUnified, RPI_PLUGIN_ABI_VERSION_UNIFIED};
@@ -41,7 +41,7 @@ pub enum PluginLoadError {
     Open {
         path: PathBuf,
         #[source]
-        source: libloading::Error,
+        source: dlopen2::Error,
     },
     #[error("could not stage plugin {path}: {source}")]
     Stage {
@@ -136,14 +136,17 @@ impl Drop for LoadedPlugin {
                     "plugin {} shutdown failed; retaining its library and callback context for process lifetime",
                     path.display()
                 ));
-            } else if let Err(error) = library.close() {
-                // An OS loader close error is not release evidence. Keep the
-                // callback context/guard even after SDK workers have settled.
+            } else if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(library)))
+                .is_err()
+            {
+                // `Library` panics when the OS loader cannot close it. That is
+                // not release evidence. Keep the callback context/guard even
+                // after SDK workers have settled.
                 std::mem::forget(api);
                 std::mem::forget(host_guard);
                 reporter.retained();
                 diagnostics.warn(&format!(
-                    "plugin {} library close failed: {error}; retaining callback context",
+                    "plugin {} library close failed; retaining callback context",
                     path.display()
                 ));
             } else {
@@ -277,10 +280,20 @@ fn load_one_owned(
 }
 
 fn open_library(path: &Path, module: &Path) -> Result<Library, PluginLoadError> {
-    unsafe { Library::new(module) }.map_err(|source| PluginLoadError::Open {
+    Library::open(module).map_err(|source| PluginLoadError::Open {
         path: path.to_path_buf(),
         source,
     })
+}
+
+/// Look up an exported function by its NUL-terminated name.
+///
+/// # Safety
+/// `T` must be the function pointer type of the export, and the result must not
+/// be used after `library` closes.
+unsafe fn exported<T>(library: &Library, name: &[u8]) -> Result<T, dlopen2::Error> {
+    let name = CStr::from_bytes_with_nul(name).expect("export names end with NUL");
+    unsafe { library.symbol_cstr(name) }
 }
 
 fn register_library(
@@ -310,10 +323,10 @@ fn register_library(
     diagnostics.track_cleanup(loaded.cleanup_receipt());
     // 2. Look up the unified entrypoint.
     let register = match unsafe {
-        loaded
-            .library
-            .get::<RpiPluginRegisterUnified>(rpi_plugin_sdk::REGISTER_SYMBOL_UNIFIED)
-            .map(|symbol| *symbol)
+        exported::<RpiPluginRegisterUnified>(
+            &loaded.library,
+            rpi_plugin_sdk::REGISTER_SYMBOL_UNIFIED,
+        )
     } {
         Ok(register) => register,
         Err(error) => {
@@ -497,7 +510,7 @@ pub fn merge_registries(plugins: &mut [LoadedPlugin]) -> ExtensionRegistry {
 /// so the libraries unload only when the last holder drops — which is never
 /// before the harness's tool vec (and thus the last possible tool call) drops.
 ///
-/// `libloading::Library` is `Send + Sync` (a handle/HMODULE), so the keepalive is
+/// `dlopen2::raw::Library` is `Send + Sync` (a handle/HMODULE), so the keepalive is
 /// too — required because `AgentTool: Send + Sync` and the adapter carries it.
 pub struct PluginKeepalive {
     #[allow(dead_code)]
@@ -1416,9 +1429,9 @@ pub extern "C" fn rpi_plugin_register(api: *const u8) -> i32 {{
         let diagnostics = Arc::new(CapturingDiag::default());
         let plugin = load_one(&fixture.path, diagnostics.clone(), None).unwrap();
         let still_mapped = unsafe {
-            *plugin
+            plugin
                 .library
-                .get::<extern "C" fn() -> i32>(b"still_mapped\0")
+                .symbol::<extern "C" fn() -> i32>("still_mapped")
                 .unwrap()
         };
         drop(plugin);

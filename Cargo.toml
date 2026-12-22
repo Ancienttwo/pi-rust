@@ -51,7 +51,7 @@ schemars = { version = "0.8", features = ["preserve_order"] }
 jsonschema = "0.18"
 
 # HTTP / SSE (used by anthropic provider, M3)
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "json", "stream"] }
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "json", "stream"] }
 bytes = "1"
 eventsource-stream = "0.2"
 memchr = "2"
@@ -71,7 +71,6 @@ regex = "1"
 semver = "1"
 globset = "=0.4.15"
 ignore = "0.4"
-dirs = "5"
 rpassword = "7"
 
 # rpi internal crates (package names and directories both use the `rpi-` prefix).

@@ -507,30 +507,6 @@ pub(super) fn copy_last_assistant(
     }
 }
 
-/// Run `f` against one process-lifetime clipboard instance.
-///
-/// On X11 the clipboard is served by the process that owns it: dropping the
-/// `arboard::Clipboard` instance destroys the serving window, so a
-/// create-write-drop pattern loses the data whenever no desktop clipboard
-/// manager took it over (arboard only waits 100ms for a `CLIPBOARD_MANAGER`
-/// handoff, and sessions like LXQt/Openbox run none). The instance therefore
-/// lives in a `static` and outlives every copy; Windows and macOS keep
-/// OS-owned clipboards and are immune, but sharing one handle is harmless
-/// there too, so all platforms take the same path. A failed first creation
-/// (headless machine) is retried on later calls, matching the previous
-/// per-call behavior.
-#[cfg(all(feature = "clipboard", not(target_os = "android")))]
-fn with_shared_clipboard<T>(f: impl FnOnce(&mut arboard::Clipboard) -> T) -> Option<T> {
-    static SHARED: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
-    let mut slot = SHARED
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if slot.is_none() {
-        *slot = arboard::Clipboard::new().ok();
-    }
-    Some(f(slot.as_mut()?))
-}
-
 /// Default OSC 52 base64 payload cap.
 pub(super) const DEFAULT_OSC52_MAX_ENCODED_LENGTH: usize = 100_000;
 
@@ -578,10 +554,8 @@ pub(super) fn is_remote_session() -> bool {
         || osc52_forced()
 }
 
-/// On Linux the native clipboard backend is X11-only (`arboard` is built
-/// without `wayland-data-control`). Without a non-empty `DISPLAY` — headless
-/// containers, or pure Wayland without XWayland — the terminal's OSC 52
-/// sequence is the only usable clipboard route.
+/// Without a non-empty `DISPLAY` on Linux — headless containers, or pure
+/// Wayland without XWayland — copy through the terminal's OSC 52 sequence.
 pub(super) fn linux_needs_osc52_clipboard() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("DISPLAY").is_none_or(|value| value.is_empty())
@@ -628,145 +602,14 @@ pub(super) fn copy_to_clipboard(
     }
 }
 
-#[cfg(all(feature = "clipboard", not(target_os = "android")))]
-pub(super) fn write_native_clipboard(text: &str) -> bool {
-    with_shared_clipboard(|clipboard| clipboard.set_text(text).is_ok()).unwrap_or(false)
-}
-
-#[cfg(any(not(feature = "clipboard"), target_os = "android"))]
 fn write_native_clipboard(_text: &str) -> bool {
     false
 }
 
-/// Best-effort clipboard text read for Ctrl+V paste. The optional `clipboard`
-/// feature keeps headless builds free of platform clipboard dependencies;
-/// on Android the OS owns clipboard access so this degrades to `None`.
-#[cfg(all(feature = "clipboard", not(target_os = "android")))]
-pub(super) fn read_clipboard_text() -> Option<String> {
-    with_shared_clipboard(|clipboard| clipboard.get_text().ok()).flatten()
-}
-
-#[cfg(any(not(feature = "clipboard"), target_os = "android"))]
 pub(super) fn read_clipboard_text() -> Option<String> {
     None
 }
 
-/// Read a clipboard bitmap and normalize it to PNG for the provider-neutral
-/// `ImageContent` contract. The optional clipboard feature keeps headless
-/// builds free of platform clipboard dependencies.
-#[cfg(all(feature = "clipboard", not(target_os = "android")))]
-pub(super) fn read_clipboard_image() -> Result<Option<rpi_ai::types::ImageContent>, String> {
-    let image = with_shared_clipboard(|clipboard| clipboard.get_image())
-        .ok_or_else(|| "clipboard unavailable".to_string())?;
-    let image = match image {
-        Ok(image) => image,
-        Err(_) => return Ok(None),
-    };
-    let width =
-        u32::try_from(image.width).map_err(|_| "clipboard image is too wide".to_string())?;
-    let height =
-        u32::try_from(image.height).map_err(|_| "clipboard image is too tall".to_string())?;
-    if width == 0 || height == 0 || width > 16_384 || height > 16_384 {
-        return Err("clipboard image dimensions are outside the supported range".into());
-    }
-    let mut bytes = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut bytes, width, height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-        writer
-            .write_image_data(&image.bytes)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(Some(rpi_ai::types::ImageContent {
-        kind: rpi_ai::types::ImageContentType,
-        data: base64::engine::general_purpose::STANDARD
-            .encode(bytes)
-            .into(),
-        mime_type: "image/png".into(),
-    }))
-}
-
-/// Finder copied files arrive as aliases, rather than clipboard bitmaps.
-#[cfg(all(target_os = "macos", feature = "clipboard"))]
-pub(super) fn read_clipboard_file_paths() -> Option<Vec<String>> {
-    let script = "try\nset items to the clipboard as alias list\nset paths to {}\nrepeat with itemPath in items\nset end of paths to POSIX path of itemPath\nend repeat\nset AppleScript's text item delimiters to linefeed\nreturn paths as text\non error\nreturn \"\"\nend try";
-    let output = std::process::Command::new("osascript")
-        .args(["-e", script])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(output.stdout).ok()?;
-    let paths: Vec<String> = text
-        .lines()
-        .filter(|line| !line.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if paths.is_empty() {
-        None
-    } else {
-        Some(paths)
-    }
-}
-
-/// Explorer's copied files use CF_HDROP rather than a bitmap or plain text.
-#[cfg(all(windows, feature = "clipboard"))]
-pub(super) fn read_clipboard_file_paths() -> Option<Vec<String>> {
-    use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, GetClipboardData, OpenClipboard,
-    };
-    use windows_sys::Win32::UI::Shell::DragQueryFileW;
-    const CF_HDROP: u32 = 15;
-
-    struct ClipboardRead;
-    impl Drop for ClipboardRead {
-        fn drop(&mut self) {
-            // SAFETY: this guard exists only after OpenClipboard succeeds.
-            unsafe {
-                CloseClipboard();
-            }
-        }
-    }
-
-    // SAFETY: null HWND is supported; the clipboard is opened only for reading.
-    if unsafe { OpenClipboard(std::ptr::null_mut()) } == 0 {
-        return None;
-    }
-    let _guard = ClipboardRead;
-    // SAFETY: the clipboard remains open while its borrowed HDROP is queried.
-    let drop = unsafe { GetClipboardData(CF_HDROP) };
-    if drop.is_null() {
-        return None;
-    }
-    let count = unsafe { DragQueryFileW(drop, u32::MAX, std::ptr::null_mut(), 0) };
-    let mut paths = Vec::new();
-    for index in 0..count {
-        // SAFETY: query the length first, then provide that many UTF-16 units
-        // plus the terminator. No DragFinish: the handle belongs to the clipboard.
-        let length = unsafe { DragQueryFileW(drop, index, std::ptr::null_mut(), 0) };
-        if length == 0 {
-            continue;
-        }
-        let mut buffer = vec![0u16; length as usize + 1];
-        let copied =
-            unsafe { DragQueryFileW(drop, index, buffer.as_mut_ptr(), buffer.len() as u32) };
-        if copied == 0 {
-            continue;
-        }
-        let path = String::from_utf16(&buffer[..copied as usize]).ok()?;
-        paths.push(path);
-    }
-    if paths.is_empty() {
-        None
-    } else {
-        Some(paths)
-    }
-}
-
-#[cfg(not(all(any(target_os = "macos", windows), feature = "clipboard")))]
 pub(super) fn read_clipboard_file_paths() -> Option<Vec<String>> {
     None
 }
@@ -943,7 +786,6 @@ pub(super) fn add_image_preview(
     }
 }
 
-#[cfg(any(not(feature = "clipboard"), target_os = "android"))]
 pub(super) fn read_clipboard_image() -> Result<Option<rpi_ai::types::ImageContent>, String> {
     Ok(None)
 }

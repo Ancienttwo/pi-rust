@@ -332,7 +332,7 @@ fn profile(cwd: &Path, opts: &AreaSettings, directory: &Path) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     runtime.models.providers.clear();
     runtime.models.providers.insert(provider.clone(), config);
-    let home = dirs::home_dir()
+    let home = rpi_ai::home_dir()
         .filter(|path| path.is_absolute())
         .ok_or("could not resolve HOME")?;
     let tools = opts.tools.clone().unwrap_or_else(|| vec!["read".into()]);

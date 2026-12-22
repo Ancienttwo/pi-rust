@@ -52,11 +52,11 @@ pub fn resolve_spec_in(value: &str, registry: Option<&ThemeRegistry>) -> ThemeSp
 /// untouched (only the current user's home is resolvable here).
 pub fn expand_home(value: &str) -> PathBuf {
     if value == "~" {
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = rpi_ai::home_dir() {
             return home;
         }
     } else if let Some(rest) = value.strip_prefix("~/") {
-        if let Some(home) = dirs::home_dir() {
+        if let Some(home) = rpi_ai::home_dir() {
             return home.join(rest);
         }
     }
@@ -708,7 +708,7 @@ mod tests {
 
     #[test]
     fn expand_home_forms() {
-        let home = dirs::home_dir().unwrap();
+        let home = rpi_ai::home_dir().unwrap();
         assert_eq!(expand_home("~"), home);
         assert_eq!(expand_home("~/x.json"), home.join("x.json"));
         assert_eq!(expand_home("/tmp/x.json"), PathBuf::from("/tmp/x.json"));

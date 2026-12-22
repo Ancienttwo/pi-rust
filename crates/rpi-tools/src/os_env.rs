@@ -344,7 +344,7 @@ impl Default for OsExecutionEnv {
 }
 
 fn home_dir_string() -> String {
-    dirs::home_dir()
+    rpi_ai::home_dir()
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default()
 }

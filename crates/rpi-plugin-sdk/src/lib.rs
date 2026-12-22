@@ -1,7 +1,7 @@
 //! Stable `#[repr(C)]` ABI contract for rpi **Rust-native (cdylib) plugins**.
 //!
 //! rpi loads extensions as compiled Rust cdylibs (`.dll`/`.so`/`.dylib`) via
-//! `libloading` — **not** TS/jiti. Because we control both sides, the plugin is
+//! `dlopen2` — **not** TS/jiti. Because we control both sides, the plugin is
 //! Rust, but the *boundary* is still a hand-defined C ABI: the two sides may be
 //! compiled with different Rust versions / crate versions, so no Rust type with
 //! a non-`C` repr or a `Drop` impl may cross. This crate defines exactly those
