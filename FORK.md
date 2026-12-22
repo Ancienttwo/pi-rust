@@ -2,6 +2,8 @@
 
 `Ancienttwo/pi-rust` is a fork of [`bigfish1913/pi-rust`](https://github.com/bigfish1913/pi-rust) (MIT), which is a Rust port of [Pi](https://github.com/earendil-works/pi) (MIT). The original copyright notices stay in `LICENSE` and `NOTICE`.
 
+Requirements are in [docs/prd.md](docs/prd.md).
+
 Officers and byok-sdk run it as a child process in RPC mode (`rpi --mode rpc`). It serves users who have no agent CLI. It connects to local models and to API keys. It adds no account login.
 
 ## Branches
