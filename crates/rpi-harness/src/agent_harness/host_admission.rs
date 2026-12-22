@@ -566,8 +566,7 @@ impl AgentHarness {
     }
 }
 
-// Admission needs `sync_file_and_parent`, which only Unix supports.
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::session::jsonl::{JsonlSessionStorage, JsonlV4Header};
@@ -602,14 +601,20 @@ mod tests {
             let fs: Arc<dyn FileSystem> = Arc::new(OsExecutionEnv::with_cwd(
                 root.path().canonicalize().unwrap(),
             ));
-            let wrapper: Arc<dyn FileSystem> = Arc::new(SyncGateFs {
-                inner: fs,
-                gate: wrapper,
-            });
+            Self::on_fs(
+                root,
+                Arc::new(SyncGateFs {
+                    inner: fs,
+                    gate: wrapper,
+                }),
+            )
+            .await
+        }
+        async fn on_fs(root: tempfile::TempDir, fs: Arc<dyn FileSystem>) -> Self {
             let path = "session.jsonl";
             let storage = Arc::new(
                 JsonlSessionStorage::create(
-                    wrapper.clone(),
+                    fs.clone(),
                     path,
                     header(),
                     Arc::new(SystemClock),
@@ -620,7 +625,7 @@ mod tests {
             );
             Self {
                 _root: root,
-                fs: wrapper,
+                fs,
                 storage,
                 path: path.into(),
             }
@@ -691,7 +696,12 @@ mod tests {
                         self.inner.sync_file(path, false, cancel).await?;
                         return Err(FileError::new(rpi_tools::FileErrorCode::Unknown, "injected admission sync failure"));
                     }
-                    self.inner.sync_file_and_parent(path, cancel).await
+                    #[cfg(not(windows))]
+                    return self.inner.sync_file_and_parent(path, cancel).await;
+                    // The admission tests control the directory barrier. Windows
+                    // has no native barrier, so exercise its refusal separately.
+                    #[cfg(windows)]
+                    self.inner.sync_file(path, false, cancel).await
                 }
                 $(async fn $name(&self, $($arg: $ty),*) -> Result<$ret, FileError> {
                     self.inner.$name($($arg),*).await
@@ -765,6 +775,33 @@ mod tests {
             error: None,
             result: None,
         })
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_native_journal_never_confirms_an_unproven_admission() {
+        let root = tempfile::tempdir().unwrap();
+        let fs = Arc::new(OsExecutionEnv::with_cwd(
+            root.path().canonicalize().unwrap(),
+        ));
+        let fixture = Fixture::on_fs(root, fs.clone()).await;
+        let harness = fixture.harness().await;
+        let input = request("native barrier");
+        assert!(matches!(
+            harness.admit_host_request(input.clone()).await,
+            Err(DurableError::CommitUncertain(_))
+        ));
+        assert_eq!(
+            fs.sync_file_and_parent(&fixture.path, None)
+                .await
+                .unwrap_err()
+                .code,
+            rpi_tools::FileErrorCode::NotSupported
+        );
+        assert!(matches!(
+            harness.host_admission(&input.request_id).await,
+            Err(DurableError::CommitUncertain(_))
+        ));
     }
 
     #[tokio::test]
