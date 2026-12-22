@@ -15,8 +15,9 @@ Take an upstream change by cherry-picking its commit onto a branch from `aimpact
 
 ## Differences from upstream
 
-- **Licenses.** `deny.toml` lists the accepted licenses, and CI checks every dependency. ISC, MPL-2.0, BSL-1.0 and CDLA-Permissive-2.0 are not accepted.
+- **Licenses.** `deny.toml` lists the accepted licenses. Run `cargo deny --locked check licenses sources bans` before you merge a dependency change. ISC, MPL-2.0, BSL-1.0 and CDLA-Permissive-2.0 are not accepted.
   - HTTPS uses the TLS library of the operating system (`native-tls`): Schannel on Windows, Secure Transport on macOS and OpenSSL on Linux. Secure Transport supports TLS 1.2 at most, so on macOS a server that accepts only TLS 1.3 cannot be reached.
   - SHA-256 uses `sha2`, plugins load through `dlopen2`, and the home directory comes from the standard library.
   - The built-in terminal UI has no system clipboard. It can still copy through OSC 52.
+- **CI.** The `CI` workflow runs only when you start it by hand: `gh workflow run ci.yml --ref <branch>`.
 - **Releases.** The upstream release and publishing workflows are removed.
