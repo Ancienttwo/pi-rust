@@ -52,12 +52,12 @@ fn text_signatures_and_annotations_are_metadata_only() {
 
 #[tokio::test]
 async fn definition_timeout_replaces_the_default() {
-    let (writer, task, _) =
-        super::super::writer::start_rpc_writer(std::io::sink(), Default::default());
+    let (tx, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let (writer, task, _) = start_rpc_writer(ExternalEventCapture(tx), Default::default());
     let backend = ExternalTools::detached(writer);
-    let call = |timeout_ms: Option<u64>| {
+    let call = |name: &str, timeout_ms: Option<u64>| {
         let mut definition =
-            json!({"name":"wait","description":"","inputSchema":{"type":"object"}});
+            json!({"name":name,"description":"Wait for review","inputSchema":{"type":"object"}});
         if let Some(ms) = timeout_ms {
             definition["timeoutMs"] = json!(ms);
         }
@@ -75,15 +75,46 @@ async fn definition_timeout_replaces_the_default() {
             .await
         }
     };
-    let short = tokio::time::timeout(Duration::from_secs(5), call(Some(20)))
+    let short = tokio::time::timeout(Duration::from_secs(5), call("short", Some(20)))
         .await
         .expect("the definition's timeout ends the call");
     assert!(matches!(short, Err(AgentError::Tool(ref message)) if message.contains("timed out")));
-    assert!(
-        tokio::time::timeout(Duration::from_millis(200), call(None))
-            .await
-            .is_err(),
-        "a call without timeoutMs keeps waiting"
+    let default = call("default_wait", None);
+    let review = call("review", Some(120_000));
+    tokio::pin!(default, review);
+    assert!(futures::poll!(&mut default).is_pending());
+    assert!(futures::poll!(&mut review).is_pending());
+    let (default_id, review_id) = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut default_id = None;
+        while let Some(event) = events.recv().await {
+            match event["toolName"].as_str() {
+                Some("default_wait") => default_id = Some(event["requestId"].clone()),
+                Some("review") => return (default_id.unwrap(), event["requestId"].clone()),
+                _ => {}
+            }
+        }
+        panic!("writer stopped before review");
+    })
+    .await
+    .unwrap();
+
+    // Pause only after the blocking stdout writer has delivered both requests.
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(59)).await;
+    assert!(futures::poll!(&mut default).is_pending());
+    tokio::time::advance(Duration::from_secs(11)).await;
+    assert!(matches!(
+        futures::poll!(&mut default),
+        std::task::Poll::Ready(Err(AgentError::Tool(_)))
+    ));
+    assert!(futures::poll!(&mut review).is_pending());
+    let reply =
+        |id| json!({"requestId":id,"result":{"content":[{"type":"text","text":"approved"}]}});
+    assert!(!backend.respond(&reply(default_id)).unwrap());
+    assert!(backend.respond(&reply(review_id)).unwrap());
+    assert_eq!(
+        review.await.unwrap().content,
+        vec![TextContentOrImage::text("approved")]
     );
     backend.shutdown();
     task.await.unwrap().unwrap();
