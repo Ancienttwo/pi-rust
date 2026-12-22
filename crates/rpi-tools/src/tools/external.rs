@@ -7,6 +7,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -21,6 +22,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+/// How long one external call may take when its definition sets no `timeoutMs`.
+pub const DEFAULT_EXTERNAL_TOOL_TIMEOUT_MS: u64 = 60_000;
+/// The longest accepted `timeoutMs`: 24 hours, for tools that wait for a person.
+pub const MAX_EXTERNAL_TOOL_TIMEOUT_MS: u64 = 24 * 60 * 60 * 1000;
+
 /// A caller-supplied tool definition. Limits are measured in UTF-8 bytes.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -28,6 +34,8 @@ pub struct ExternalToolDefinition {
     pub name: String,
     pub description: String,
     pub input_schema: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_ms: Option<u64>,
 }
 
 /// The backend owns any resources it creates and must honor cancellation.
@@ -39,6 +47,7 @@ pub trait ExternalToolBackend: Send + Sync {
         &self,
         name: &str,
         arguments: Value,
+        timeout: Duration,
         cancel: CancellationToken,
     ) -> Result<AgentToolResult, AgentError>;
 }
@@ -307,6 +316,14 @@ fn compile(definition: &ExternalToolDefinition) -> Result<JSONSchema, AgentError
             "external tool inputSchema must be an object with type 'object'",
         ));
     }
+    if definition
+        .timeout_ms
+        .is_some_and(|ms| !(1..=MAX_EXTERNAL_TOOL_TIMEOUT_MS).contains(&ms))
+    {
+        return Err(invalid(format!(
+            "external tool timeoutMs must be 1..={MAX_EXTERNAL_TOOL_TIMEOUT_MS}"
+        )));
+    }
     check_refs(&definition.input_schema)?;
     JSONSchema::compile(&definition.input_schema)
         .map_err(|e| invalid(format!("invalid external tool schema: {e}")))
@@ -347,6 +364,7 @@ pub fn validate_external_tool_definitions(
 struct ExternalTool {
     schema: Tool,
     validator: Result<JSONSchema, AgentError>,
+    timeout: Duration,
     backend: Arc<dyn ExternalToolBackend>,
 }
 
@@ -367,6 +385,11 @@ pub fn create_external_tool(
             constrained_sampling: None,
         },
         validator,
+        timeout: Duration::from_millis(
+            definition
+                .timeout_ms
+                .unwrap_or(DEFAULT_EXTERNAL_TOOL_TIMEOUT_MS),
+        ),
         backend,
     })
 }
@@ -402,7 +425,7 @@ impl AgentTool for ExternalTool {
         tokio::select! {
             biased;
             _ = signal.cancelled() => Err(AgentError::Abort),
-            result = self.backend.execute(&self.schema.name, params, signal.clone()) => {
+            result = self.backend.execute(&self.schema.name, params, self.timeout, signal.clone()) => {
                 if signal.is_cancelled() { Err(AgentError::Abort) } else { result }
             }
         }
@@ -422,6 +445,7 @@ mod tests {
             name: "external-test_1".into(),
             description: "Real external tool".into(),
             input_schema: json!({"type":"object", "properties":{"value":{"type":"integer"}}, "required":["value"], "additionalProperties":false}),
+            timeout_ms: None,
         }
     }
 
@@ -455,6 +479,7 @@ mod tests {
             &self,
             name: &str,
             arguments: Value,
+            _timeout: Duration,
             cancel: CancellationToken,
         ) -> Result<AgentToolResult, AgentError> {
             assert_eq!(name, "external-test_1");
@@ -516,6 +541,20 @@ mod tests {
             let mut bad = def.clone();
             bad.name = name.into();
             assert!(validate_external_tool_definitions(&[bad], &[]).is_err());
+        }
+        for (timeout_ms, accepted) in [
+            (0, false),
+            (1, true),
+            (MAX_EXTERNAL_TOOL_TIMEOUT_MS, true),
+            (MAX_EXTERNAL_TOOL_TIMEOUT_MS + 1, false),
+        ] {
+            let mut bounded = def.clone();
+            bounded.timeout_ms = Some(timeout_ms);
+            assert_eq!(
+                validate_external_tool_definitions(&[bounded], &[]).is_ok(),
+                accepted,
+                "{timeout_ms}"
+            );
         }
         let mut boundary = def.clone();
         boundary.name = "a".repeat(64);

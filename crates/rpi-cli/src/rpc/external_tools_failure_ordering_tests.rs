@@ -70,13 +70,14 @@ mod writer_failure_ordering {
             &self,
             name: &str,
             args: Value,
+            timeout: Duration,
             cancel: CancellationToken,
         ) -> Result<AgentToolResult, AgentError> {
             let observation = ObserveCompletion {
                 backend: self,
                 cancel: cancel.clone(),
             };
-            let result = self.inner.execute(name, args, cancel).await;
+            let result = self.inner.execute(name, args, timeout, cancel).await;
             self.returned.store(true, Ordering::SeqCst);
             drop(observation);
             result
@@ -103,7 +104,7 @@ mod writer_failure_ordering {
             signal: CancellationToken,
             _: Arc<dyn Fn(ToolResultPartial) + Send + Sync>,
         ) -> Result<AgentToolResult, AgentError> {
-            self.backend.execute(&self.schema().name, params, signal).await
+            self.backend.execute(&self.schema().name, params, Duration::from_secs(60), signal).await
         }
     }
     struct DangerousNative {
@@ -177,6 +178,7 @@ mod writer_failure_ordering {
                 name: "external_test".into(),
                 description: "test".into(),
                 input_schema: json!({"type":"object"}),
+                timeout_ms: None,
             },
             backend.clone(),
         );

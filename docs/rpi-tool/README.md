@@ -162,8 +162,11 @@ including an empty string for assistant messages without thinking. The pi name
 `requiresReasoningContentOnAssistantMessages` is accepted as an alias; if both
 are present, the rpi spelling wins and conflicting values produce a warning.
 `thinkingFormat` supports `"openai"` (the default request
-shape) and `"deepseek"` (also sends `thinking: { "type": "enabled" | "disabled" }`
-for reasoning-capable models). `supportsReasoningEffort: false` suppresses
+shape), `"deepseek"` (also sends `thinking: { "type": "enabled" | "disabled" }`
+for reasoning-capable models) and `"zai"` (GLM: as `"deepseek"`, and enabled
+thinking also sends `"clear_thinking": false`). With `"zai"`, set
+`requiresReasoningContent` too, and set `supportsReasoningEffort: false` for
+models before GLM-5.2. `supportsReasoningEffort: false` suppresses
 `reasoning_effort` if the gateway does not accept it. `requiresThinkingAsText`
 instead places thinking in ordinary text content. Unknown compat fields and
 invalid values produce warnings naming the provider and model; invalid compat

@@ -49,3 +49,42 @@ fn text_signatures_and_annotations_are_metadata_only() {
     assert_eq!(result.content, vec![TextContentOrImage::text("answer")]);
     assert_eq!(result.details["externalToolResult"], raw);
 }
+
+#[tokio::test]
+async fn definition_timeout_replaces_the_default() {
+    let (writer, task, _) =
+        super::super::writer::start_rpc_writer(std::io::sink(), Default::default());
+    let backend = ExternalTools::detached(writer);
+    let call = |timeout_ms: Option<u64>| {
+        let mut definition =
+            json!({"name":"wait","description":"","inputSchema":{"type":"object"}});
+        if let Some(ms) = timeout_ms {
+            definition["timeoutMs"] = json!(ms);
+        }
+        let tool = rpi_tools::tools::external::create_external_tool(
+            serde_json::from_value(definition).unwrap(),
+            backend.clone(),
+        );
+        async move {
+            tool.execute(
+                "call",
+                json!({}),
+                CancellationToken::new(),
+                Arc::new(|_| {}),
+            )
+            .await
+        }
+    };
+    let short = tokio::time::timeout(Duration::from_secs(5), call(Some(20)))
+        .await
+        .expect("the definition's timeout ends the call");
+    assert!(matches!(short, Err(AgentError::Tool(ref message)) if message.contains("timed out")));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), call(None))
+            .await
+            .is_err(),
+        "a call without timeoutMs keeps waiting"
+    );
+    backend.shutdown();
+    task.await.unwrap().unwrap();
+}

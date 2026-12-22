@@ -15,7 +15,7 @@ use crate::event_stream::{
     AssistantMessageEventStreamProducer,
 };
 use crate::json_parse::{parse_final_tool_arguments, parse_streaming_json_preview};
-use crate::model::{MaxTokensField, Model, StreamingProtocolCompat};
+use crate::model::{MaxTokensField, Model, OpenaiThinkingFormat, StreamingProtocolCompat};
 use crate::provider::{Provider, SimpleStreamOptions};
 use crate::providers::anthropic::cost::calculate_cost;
 use crate::providers::anthropic::retry::retry_provider_request;
@@ -442,10 +442,12 @@ fn build_request(model: &Model, ctx: &Context, opts: &SimpleStreamOptions) -> Va
     if let Some(temperature) = opts.temperature {
         body.insert("temperature".into(), Value::from(temperature));
     }
-    if compat(model).and_then(|c| c.thinking_format)
-        == Some(crate::model::OpenaiThinkingFormat::Deepseek)
-    {
-        // An explicitly configured DeepSeek format must also disable the
+    let thinking_format = compat(model).and_then(|c| c.thinking_format);
+    if matches!(
+        thinking_format,
+        Some(OpenaiThinkingFormat::Deepseek | OpenaiThinkingFormat::Zai)
+    ) {
+        // An explicitly configured format must also disable the
         // endpoint's default thinking when the catalog marks a model non-reasoning.
         let enabled = model.reasoning && level != ThinkingLevel::Off;
         let can_disable = model.supported_thinking_levels.is_some()
@@ -457,10 +459,11 @@ fn build_request(model: &Model, ctx: &Context, opts: &SimpleStreamOptions) -> Va
                 Some(None)
             );
         if enabled || can_disable {
-            body.insert(
-                "thinking".into(),
-                json!({ "type": if enabled { "enabled" } else { "disabled" } }),
-            );
+            let mut thinking = json!({ "type": if enabled { "enabled" } else { "disabled" } });
+            if enabled && thinking_format == Some(OpenaiThinkingFormat::Zai) {
+                thinking["clear_thinking"] = Value::Bool(false);
+            }
+            body.insert("thinking".into(), thinking);
         }
     }
     if model.reasoning && supports_reasoning_effort(model) {
@@ -1793,6 +1796,29 @@ mod tests {
         assert!(build_request(&model, &context, &options)
             .get("thinking")
             .is_none());
+    }
+
+    #[test]
+    fn zai_format_keeps_replayed_reasoning_only_while_thinking() {
+        let mut model = model();
+        model.compat = Some(StreamingProtocolCompat::OpenaiCompletions(
+            serde_json::from_value(json!({"thinkingFormat":"zai"})).unwrap(),
+        ));
+        let context = Context::new(vec![]);
+        let options = SimpleStreamOptions {
+            reasoning: Some(ThinkingLevel::High),
+            ..Default::default()
+        };
+        let thinking = build_request(&model, &context, &options);
+        assert_eq!(
+            thinking["thinking"],
+            json!({"type":"enabled","clear_thinking":false})
+        );
+        assert_eq!(thinking["reasoning_effort"], "high");
+        assert_eq!(
+            build_request(&model, &context, &SimpleStreamOptions::default())["thinking"],
+            json!({"type":"disabled"})
+        );
     }
 
     #[test]
